@@ -274,6 +274,7 @@ export function scanAndEnhanceCompactionCards(root: ParentNode = document): void
   const anchors = root.querySelectorAll<HTMLAnchorElement>('a[href*="#agy-compaction"]:not([data-agy-compaction-rendered="true"])');
   for (const anchor of Array.from(anchors)) {
     anchor.setAttribute('data-agy-compaction-rendered', 'true');
+    if (typeof anchor.closest === 'function' && anchor.closest('[data-agy-native-card="true"]') !== null) continue;
     const href = anchor.getAttribute('href') || '';
     const qIdx = href.indexOf('?');
     const queryStr = qIdx >= 0 ? href.slice(qIdx + 1) : '';

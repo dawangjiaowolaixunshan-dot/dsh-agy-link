@@ -209,6 +209,7 @@ export function installAgentEmbedRenderer(): () => void {
 			const link = links[i];
 			if (!link) continue;
 			link.dataset.agyEmbedScanned = 'true';
+			if (typeof link.closest === 'function' && link.closest('[data-agy-native-card="true"]') !== null) continue;
 			const href = link.getAttribute('href') || link.href || '';
 			let rawPath = '';
 			try {

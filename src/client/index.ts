@@ -18,6 +18,7 @@ import { installAgentEmbedRenderer } from './embed.ts';
 import { installDecisionChips } from './decisions.ts';
 import { installTranslationUi } from './translate.ts';
 import { installAcpCards } from './acp-notice.ts';
+import { installNativeChatNodes } from './native-cards.ts';
 import { installBtwUi } from './btw.ts';
 import { installAgySlashUi } from './slash-commands.ts';
 import { installCompactionCard } from './compaction.ts';
@@ -254,6 +255,12 @@ export function apply(ctx: ClientContext): void {
 			} catch (e) {
 				console.warn('[dsh-agy-link] ACP cards unavailable:', e);
 			}
+			let disposeNativeCards = () => {};
+			try {
+				disposeNativeCards = installNativeChatNodes(ctx as never, NS);
+			} catch (e) {
+				console.warn('[dsh-agy-link] native chat nodes unavailable:', e);
+			}
 			let disposeBtw = () => {};
 			try {
 				disposeBtw = installBtwUi(ctx as never, NS);
@@ -269,6 +276,7 @@ export function apply(ctx: ClientContext): void {
 			return () => {
 				disposeSlash();
 				disposeBtw();
+				disposeNativeCards();
 				disposeAcp();
 				dispose();
 			};

@@ -6,6 +6,7 @@ import { PROVIDER_ID } from '../common/types.ts'
 import { isMirrorToolNotFoundText, MIRROR_TOOL_RELOAD_NOTICE } from '../common/mirror-error.ts'
 import { stripNulBytes } from '../host/runner.ts'
 import { mediaKindFor, type ImageRefLike, type MediaRefLike } from '../host/media.ts'
+import { archiveStaleToolOutput, computeStaleTurnBoundary, type ObservationMaskingOptions } from './observation-masking.ts'
 export type { MediaRefLike }
 export type ForeignSource = { source?: { kind?: string; provider?: string; callId?: string; replayState?: unknown } }
 
@@ -483,6 +484,8 @@ export interface DigestBudget {
   includeTaskLine?: boolean
   /** Objective path notes for historical attachments placed in-place on their owning User message. */
   attachmentsByMessage?: ReadonlyMap<Message, readonly string[]>
+  /** Lossless SHA-256 disk-backed masking for stale (>3 turns) large tool outputs. */
+  maskStaleObservations?: ObservationMaskingOptions
 }
 
 /**
@@ -507,6 +510,8 @@ export function buildDigest(
       : line
   const taskText = stripNulBytes(latestUserTaskText(messages.slice(fromIdx)))
   const taskLine = includeTaskLine && taskText !== '' ? 'User: ' + taskText : ''
+  const obsMask = budgetOpts.maskStaleObservations?.enabled === true ? budgetOpts.maskStaleObservations : null
+  const staleBoundary = obsMask !== null ? computeStaleTurnBoundary(messages, fromIdx, isToolResultMessage, obsMask.recentTurns) : fromIdx
   const otherLines: string[] = []
   for (let i = fromIdx; i < messages.length; i++) {
     const m = messages[i]
@@ -526,10 +531,15 @@ export function buildDigest(
     const safeText = isToolResultMessage(m) && isMirrorToolNotFoundText(text)
       ? MIRROR_TOOL_RELOAD_NOTICE
       : defuseQuotedSlashCommands(text)
+    const maskedObs = obsMask !== null && isToolResultMessage(m) && i < staleBoundary
+      ? archiveStaleToolOutput(safeText, obsMask)
+      : null
     otherLines.push(
-      isToolResultMessage(m)
-        ? capLine(digestLabel(m) + elideMiddle(safeText, toolLineCap))
-        : capLine(digestLabel(m) + safeText),
+      maskedObs !== null
+        ? capLine(digestLabel(m) + maskedObs.masked)
+        : isToolResultMessage(m)
+          ? capLine(digestLabel(m) + elideMiddle(safeText, toolLineCap))
+          : capLine(digestLabel(m) + safeText),
     )
   }
 
