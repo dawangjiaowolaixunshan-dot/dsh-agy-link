@@ -121,107 +121,106 @@ function resolveStatusCatalogView(
   }
 }
 
-function handleStatus(services: HostServices, req: unknown, res: unknown): void {
+export function buildStatusPayload(services: HostServices): Record<string, unknown> {
   const { getConfig, bin, store, pool, quota, warmup, auth, poolAuth, adapter, acpPool, backgroundWakeup, translation, lastRun } = services
   const { version: versionCache, dormantReason } = services.status
-      runRoute(res, async () => {
-        const cfg = getConfig()
-        const poolData = pool?.getPoolData ? pool.getPoolData(cfg.proxyUrl?.trim() || undefined) : undefined
-        const { sanitizedCatalogModels, activeCat, cat, catalogCount, accountModels } = resolveStatusCatalogView(services, cfg, poolData)
-        const rawAcpStatus = typeof acpPool?.status === 'function' ? acpPool.status() : null
-        const acpStatus = rawAcpStatus && typeof rawAcpStatus === 'object' && 'availableCommands' in rawAcpStatus
-          ? (({ availableCommands: _omit, ...rest }) => rest)(rawAcpStatus as Record<string, unknown>)
-          : rawAcpStatus
-        const safePoolData = poolData ? maskPoolProxyCredentials(poolData) : undefined
-        const safeAgySettings = cfg.agySettings ? redactLine(cfg.agySettings) : cfg.agySettings
-        const geminiKeyPool = services.geminiKeys
-          ? services.geminiKeys.getPublicView()
-          : buildGeminiKeyPoolView(readGeminiKeyPoolSnapshot(), maskGeminiApiKey)
-        const safeGeminiBaseUrl = cfg.geminiBaseUrl ? (maskHttpUrl(cfg.geminiBaseUrl) ?? cfg.geminiBaseUrl) : cfg.geminiBaseUrl
-        const activeKeySummary = geminiKeyPool.keys.find((k) => k.id === (geminiKeyPool.activeKeyId ?? geminiKeyPool.resolvedActiveKeyId)) ?? geminiKeyPool.keys[0]
-        sendJsonWithEtag(req, res as RawRes, 200, {
-          plugin: 'dsh-agy-link',
-          bin: bin(),
-          version: versionCache,
-          dormantReason,
-          enabled: cfg.enabled,
-          authMode: cfg.authMode,
-          poolFallbackOrder: cfg.poolFallbackOrder,
-          poolSelectionPolicy: cfg.poolSelectionPolicy,
-          credentialOrder: cfg.credentialOrder,
-          useG1Credits: cfg.useG1Credits,
-          autoCompactOverride: cfg.autoCompactOverride,
-          geminiBaseUrl: safeGeminiBaseUrl,
-          geminiApiKey: {
-            configured: geminiKeyPool.keys.length > 0 || hasGeminiApiKey(),
-            masked: activeKeySummary?.masked || maskGeminiApiKey(readGeminiApiKey()),
-            baseUrl: safeGeminiBaseUrl,
-          },
-          geminiKeyPool,
-          permissionMode: cfg.permissionMode,
-          sandbox: cfg.sandbox,
-          agent: cfg.agent,
-          agySettings: safeAgySettings,
-          transport: cfg.transport,
-          acpStatus,
-          backgroundWakeup: cfg.backgroundWakeup,
-          mcpBridge: cfg.mcpBridge,
-          mcpBridgeScope: cfg.mcpBridgeScope,
-          mcpSchemaDoctor: cfg.mcpSchemaDoctor !== false,
-          bridgeDiagnostic: adapter.bridgeDiagnostic ?? null,
-          backgroundWakeupTtlMinutes: cfg.backgroundWakeupTtlMinutes,
-          backgroundWakeupMaxPerSession: cfg.backgroundWakeupMaxPerSession,
-          backgroundWakeState: typeof backgroundWakeup?.status === 'function' ? backgroundWakeup.status() : null,
-          imageTool: cfg.imageTool,
-          syncAccountCustomizations: cfg.syncAccountCustomizations,
-          workspaceRoot: cfg.workspaceRoot,
-          addDirs: Array.isArray(cfg.addDirs) ? cfg.addDirs : [],
-          defaultModel: cfg.defaultModel,
-          defaultEffort: cfg.defaultEffort,
-          orchestratorPlannerModel: cfg.orchestratorPlannerModel,
-          orchestratorPlannerEffort: cfg.orchestratorPlannerEffort,
-          orchestratorExecutorModel: cfg.orchestratorExecutorModel,
-          orchestratorExecutorEffort: cfg.orchestratorExecutorEffort,
-          askTool: cfg.askTool,
-          auth: auth.status(),
-          poolAuth: poolAuth.status(),
-          pool: safePoolData,
-          // Real in-flight refreshes. The client used to derive "syncing" from
-          // its own click, which cleared the moment the route answered — so a
-          // ~55s serial cascade showed no progress at all.
-          quotaRefreshing: typeof quota?.refreshingAccounts === 'function' ? quota.refreshingAccounts() : [],
-          quotaRefreshAll: typeof quota?.isRefreshingAll === 'function' ? quota.isRefreshingAll() : false,
-          warmupState: typeof warmup?.status === 'function' ? warmup.status() : null,
-          // Live agy-internal subagents per session (header badge). Empty when idle.
-          subagents: snapshotSubagents(),
-          catalog: { source: activeCat.source, count: catalogCount, lastError: activeCat.lastError ?? cat.lastError ?? null },
-          // Dynamically reflects models supported by the currently active account (e.g. hides Argon when active lacks Argon)
-          catalogModels: sanitizedCatalogModels,
-          accountModels,
-          hiddenModels: cfg.hiddenModels,
-          selectedModels: cfg.selectedModels,
-          autoWarmup: cfg.autoWarmup,
-          warmupModels: cfg.warmupModels,
-          warmupWindows: cfg.warmupWindows,
-          warmupMaxProbesPerRun: cfg.warmupMaxProbesPerRun,
-          autoTranslate: cfg.autoTranslate,
-          translateDisplay: cfg.translateDisplay,
-          translateModel: cfg.translateModel,
-          translateEffort: cfg.translateEffort,
-          translateTargetLanguage: cfg.translateTargetLanguage,
-          ...uiAndCommandFlags(cfg),
-          imageModel: cfg.imageModel,
-          imageEffort: cfg.imageEffort,
-          imageOutputDir: cfg.imageOutputDir,
-          btwModel: cfg.btwModel,
-          btwEffort: cfg.btwEffort,
-          translateState: { pending: translation.pendingFor(), stats: translation.stats() },
-          bindings: Object.keys(store.all()).length,
-          effortUnsupported: adapter.effortUnsupportedModels(),
-          cacheStats: cacheMetrics.snapshot(),
-              lastRun,
-        })
-      })
+  const cfg = getConfig()
+  const poolData = pool?.getPoolData ? pool.getPoolData(cfg.proxyUrl?.trim() || undefined) : undefined
+  const { sanitizedCatalogModels, activeCat, cat, catalogCount, accountModels } = resolveStatusCatalogView(services, cfg, poolData)
+  const rawAcpStatus = typeof acpPool?.status === 'function' ? acpPool.status() : null
+  const acpStatus = rawAcpStatus && typeof rawAcpStatus === 'object' && 'availableCommands' in rawAcpStatus
+    ? (({ availableCommands: _omit, ...rest }) => rest)(rawAcpStatus as Record<string, unknown>)
+    : rawAcpStatus
+  const safePoolData = poolData ? maskPoolProxyCredentials(poolData) : undefined
+  const safeAgySettings = cfg.agySettings ? redactLine(cfg.agySettings) : cfg.agySettings
+  const geminiKeyPool = services.geminiKeys
+    ? services.geminiKeys.getPublicView()
+    : buildGeminiKeyPoolView(readGeminiKeyPoolSnapshot(), maskGeminiApiKey)
+  const safeGeminiBaseUrl = cfg.geminiBaseUrl ? (maskHttpUrl(cfg.geminiBaseUrl) ?? cfg.geminiBaseUrl) : cfg.geminiBaseUrl
+  const activeKeySummary = geminiKeyPool.keys.find((k) => k.id === (geminiKeyPool.activeKeyId ?? geminiKeyPool.resolvedActiveKeyId)) ?? geminiKeyPool.keys[0]
+  return {
+    plugin: 'dsh-agy-link',
+    bin: bin(),
+    version: versionCache,
+    dormantReason,
+    enabled: cfg.enabled,
+    authMode: cfg.authMode,
+    poolFallbackOrder: cfg.poolFallbackOrder,
+    poolSelectionPolicy: cfg.poolSelectionPolicy,
+    credentialOrder: cfg.credentialOrder,
+    useG1Credits: cfg.useG1Credits,
+    autoCompactOverride: cfg.autoCompactOverride,
+    geminiBaseUrl: safeGeminiBaseUrl,
+    geminiApiKey: {
+      configured: geminiKeyPool.keys.length > 0 || hasGeminiApiKey(),
+      masked: activeKeySummary?.masked || maskGeminiApiKey(readGeminiApiKey()),
+      baseUrl: safeGeminiBaseUrl,
+    },
+    geminiKeyPool,
+    permissionMode: cfg.permissionMode,
+    sandbox: cfg.sandbox,
+    agent: cfg.agent,
+    agySettings: safeAgySettings,
+    transport: cfg.transport,
+    acpStatus,
+    backgroundWakeup: cfg.backgroundWakeup,
+    mcpBridge: cfg.mcpBridge,
+    mcpBridgeScope: cfg.mcpBridgeScope,
+    mcpSchemaDoctor: cfg.mcpSchemaDoctor !== false,
+    bridgeDiagnostic: adapter.bridgeDiagnostic ?? null,
+    backgroundWakeupTtlMinutes: cfg.backgroundWakeupTtlMinutes,
+    backgroundWakeupMaxPerSession: cfg.backgroundWakeupMaxPerSession,
+    backgroundWakeState: typeof backgroundWakeup?.status === 'function' ? backgroundWakeup.status() : null,
+    imageTool: cfg.imageTool,
+    syncAccountCustomizations: cfg.syncAccountCustomizations,
+    workspaceRoot: cfg.workspaceRoot,
+    addDirs: Array.isArray(cfg.addDirs) ? cfg.addDirs : [],
+    defaultModel: cfg.defaultModel,
+    defaultEffort: cfg.defaultEffort,
+    orchestratorPlannerModel: cfg.orchestratorPlannerModel,
+    orchestratorPlannerEffort: cfg.orchestratorPlannerEffort,
+    orchestratorExecutorModel: cfg.orchestratorExecutorModel,
+    orchestratorExecutorEffort: cfg.orchestratorExecutorEffort,
+    askTool: cfg.askTool,
+    auth: auth.status(),
+    poolAuth: poolAuth.status(),
+    pool: safePoolData,
+    quotaRefreshing: typeof quota?.refreshingAccounts === 'function' ? quota.refreshingAccounts() : [],
+    quotaRefreshAll: typeof quota?.isRefreshingAll === 'function' ? quota.isRefreshingAll() : false,
+    warmupState: typeof warmup?.status === 'function' ? warmup.status() : null,
+    subagents: snapshotSubagents(),
+    catalog: { source: activeCat.source, count: catalogCount, lastError: activeCat.lastError ?? cat.lastError ?? null },
+    catalogModels: sanitizedCatalogModels,
+    accountModels,
+    hiddenModels: cfg.hiddenModels,
+    selectedModels: cfg.selectedModels,
+    autoWarmup: cfg.autoWarmup,
+    warmupModels: cfg.warmupModels,
+    warmupWindows: cfg.warmupWindows,
+    warmupMaxProbesPerRun: cfg.warmupMaxProbesPerRun,
+    autoTranslate: cfg.autoTranslate,
+    translateDisplay: cfg.translateDisplay,
+    translateModel: cfg.translateModel,
+    translateEffort: cfg.translateEffort,
+    translateTargetLanguage: cfg.translateTargetLanguage,
+    ...uiAndCommandFlags(cfg),
+    imageModel: cfg.imageModel,
+    imageEffort: cfg.imageEffort,
+    imageOutputDir: cfg.imageOutputDir,
+    btwModel: cfg.btwModel,
+    btwEffort: cfg.btwEffort,
+    translateState: { pending: translation.pendingFor(), stats: translation.stats() },
+    bindings: Object.keys(store.all()).length,
+    effortUnsupported: adapter.effortUnsupportedModels(),
+    cacheStats: cacheMetrics.snapshot(),
+    lastRun,
+  }
+}
+
+function handleStatus(services: HostServices, req: unknown, res: unknown): void {
+  runRoute(res, async () => {
+    sendJsonWithEtag(req, res as RawRes, 200, buildStatusPayload(services))
+  })
 }
 
 export function register(reg: RouteRegistrar, services: HostServices): void {

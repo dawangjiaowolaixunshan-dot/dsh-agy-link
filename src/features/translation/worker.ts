@@ -425,7 +425,11 @@ export class TranslationWorkerPool {
     const pool = this.deps.pool
     let account: ManagedAccount | undefined
     if (pool) {
-      const selected = pool.selectAccount(family, resolvedModel)
+      // Translation is a background auxiliary task: use read-only findAccount
+      // when available so it never mutates or evicts the main session's active slot.
+      const selected = typeof (pool as { findAccount?: typeof pool.selectAccount }).findAccount === 'function'
+        ? (pool as { findAccount: typeof pool.selectAccount }).findAccount(family, resolvedModel)
+        : pool.selectAccount(family, resolvedModel)
       if (!selected) {
         if (pool.getAccounts().length > 0) {
           return { ok: false, text: '', code: Err.QUOTA, error: 'no eligible Antigravity account available', durationMs: this.now() - startedAt }

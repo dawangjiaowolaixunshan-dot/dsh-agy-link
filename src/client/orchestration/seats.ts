@@ -21,8 +21,11 @@ const pendingScrollRuns = new Set<string>()
 let unbindScrollIdle: (() => void) | null = null
 /** A live turn keeps adding steps; refetch this often while a card misses. */
 const REFETCH_MS = 3000
+/** Relaxed fallback refetch TTL while multiplexed SSE pushes tool seats live. */
+const STREAM_REFETCH_MS = 15_000
 /** Older empty runs rarely gain steps retroactively; avoid 3s churn when scrolling past them. */
 const EMPTY_REFETCH_MS = 30_000
+let streamPushActive = false
 /**
  * Tables kept in memory: the same number of runs the host keeps attribution
  * for (`MAX_RUNS` in features/orchestration/tool-seats.ts). A long session runs
@@ -98,6 +101,25 @@ function fetchRun(run: string): void {
   })()
 }
 
+/** Inform seats client whether the multiplexed SSE stream is actively pushing updates. */
+export function setToolSeatsStreamActive(active: boolean): void {
+  streamPushActive = active
+}
+
+/** Ingest a server-pushed tool-seats snapshot from `/plugins/agy-link/events`. */
+export function applyPushedToolSeats(run: string, seats: Record<string, ToolSeatEntry>): void {
+  if (run === '' || seats === null || typeof seats !== 'object') return
+  runs.set(run, seats)
+  fetchedAt.set(run, Date.now())
+  while (runs.size > MAX_CACHED_RUNS) {
+    const oldest = runs.keys().next().value
+    if (oldest === undefined) break
+    runs.delete(oldest)
+    fetchedAt.delete(oldest)
+  }
+  emit(run)
+}
+
 /**
  * The seat entry for one card, fetching the run's table on first use.
  * @param run - mirror run id from the card's arguments; `''` when absent.
@@ -113,7 +135,8 @@ export function toolSeatFor(run: string, step: number): ToolSeatEntry | undefine
     return undefined
   }
   const at = fetchedAt.get(run) ?? 0
-  const ttl = Object.keys(table).length === 0 ? EMPTY_REFETCH_MS : REFETCH_MS
+  const baseTtl = streamPushActive ? STREAM_REFETCH_MS : REFETCH_MS
+  const ttl = Object.keys(table).length === 0 ? EMPTY_REFETCH_MS : baseTtl
   if (Date.now() - at > ttl) fetchRun(run)
   return undefined
 }
@@ -146,6 +169,7 @@ export function resetToolSeatsClientForTests(): void {
   listeners.clear()
   runListeners.clear()
   pendingScrollRuns.clear()
+  streamPushActive = false
   if (unbindScrollIdle !== null) {
     unbindScrollIdle()
     unbindScrollIdle = null

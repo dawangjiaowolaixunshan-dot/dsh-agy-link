@@ -7,6 +7,8 @@ import type { AccountPoolData } from '../common/pool-types.ts';
 import type { AuthMode, GeminiKeyPoolView, PoolFallbackOrder, PoolSelectionPolicy } from '../common/routing-types.ts';
 import type { WarmupStatusSnapshot } from '../common/warmup-types.ts';
 import { base, win, timedSignal, STATUS_TIMEOUT_MS } from './api.ts';
+import { applyPushedToolSeats, setToolSeatsStreamActive } from './orchestration/seats.ts';
+import type { ToolSeatEntry } from './orchestration/types.ts';
 import { useEffect, useRef, useState } from './react.ts';
 import { isScrollActive, onScrollIdle } from './scroll-guard.ts';
 import { setBuiltInMediaPreviewOnly } from './images/media.ts';
@@ -264,6 +266,98 @@ let statusPollTimer: ReturnType<typeof setInterval> | null = null;
 let statusPollInterval = 3000;
 let statusFetchSeq = 0;
 let visibilityCleanup: (() => void) | null = null;
+let statusEventSource: { addEventListener(t: string, cb: (ev: { data?: string }) => void): void; onerror: (() => void) | null; close(): void } | null = null;
+let statusSseReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let statusSseBackoffMs = 4000;
+
+function closeStatusStream(): void {
+	if (statusSseReconnectTimer !== null) {
+		clearTimeout(statusSseReconnectTimer);
+		statusSseReconnectTimer = null;
+	}
+	if (statusEventSource !== null) {
+		try { statusEventSource.close(); } catch { /* ignore */ }
+		statusEventSource = null;
+	}
+	setToolSeatsStreamActive(false);
+}
+
+function stopPollTimerOnly(): void {
+	if (statusPollTimer !== null) {
+		clearInterval(statusPollTimer);
+		statusPollTimer = null;
+	}
+}
+
+function startFallbackPoll(intervalMs: number): void {
+	if (statusPollTimer !== null) {
+		if (statusPollInterval === intervalMs) return;
+		stopPollTimerOnly();
+	}
+	statusPollInterval = intervalMs;
+	statusPollTimer = setInterval(() => { void statusPollTick(false); }, intervalMs);
+	(statusPollTimer as unknown as { unref?: () => void })?.unref?.();
+}
+
+function openMultiplexedStream(allowIdle = false): boolean {
+	if (statusEventSource !== null) return true;
+	if (!allowIdle && statusListeners.size === 0) return false;
+	const doc = win.document as { hidden?: boolean } | undefined;
+	if (doc?.hidden === true) return false;
+	const EventSourceCtor = (globalThis as unknown as {
+		EventSource?: new (url: string) => {
+			addEventListener(t: string, cb: (ev: { data?: string }) => void): void;
+			onerror: (() => void) | null;
+			close(): void;
+		};
+	}).EventSource;
+	if (typeof EventSourceCtor !== 'function') return false;
+	try {
+		const es = new EventSourceCtor(`${base}/plugins/agy-link/events`);
+		es.addEventListener('status', (ev) => {
+			statusSseBackoffMs = 4000;
+			stopPollTimerOnly();
+			setToolSeatsStreamActive(true);
+			if (typeof ev.data !== 'string') return;
+			try {
+				const data = JSON.parse(ev.data) as StatusPayload;
+				const nextJson = comparableStatusJson(data);
+				if (lastPublishedJson !== null && nextJson !== null && nextJson === lastPublishedJson) return;
+				publishStatus(data, null, nextJson);
+			} catch {
+				// ignore malformed SSE status frame
+			}
+		});
+		es.addEventListener('tool-seats', (ev) => {
+			if (typeof ev.data !== 'string') return;
+			try {
+				const msg = JSON.parse(ev.data) as { run?: string; seats?: Record<string, ToolSeatEntry> };
+				if (typeof msg.run === 'string' && msg.seats) applyPushedToolSeats(msg.run, msg.seats);
+			} catch {
+				// ignore malformed SSE tool-seats frame
+			}
+		});
+		es.onerror = () => {
+			closeStatusStream();
+			startFallbackPoll(statusListeners.size > 0 ? 5000 : 15000);
+			if (statusSseReconnectTimer === null && (doc?.hidden !== true)) {
+				const delay = statusSseBackoffMs;
+				statusSseBackoffMs = Math.min(30_000, statusSseBackoffMs * 2);
+				statusSseReconnectTimer = setTimeout(() => {
+					statusSseReconnectTimer = null;
+					if (statusListeners.size > 0 || statusPollTimer !== null) openMultiplexedStream();
+				}, delay);
+				(statusSseReconnectTimer as unknown as { unref?: () => void })?.unref?.();
+			}
+		};
+		statusEventSource = es;
+		setToolSeatsStreamActive(true);
+		stopPollTimerOnly();
+		return true;
+	} catch {
+		return false;
+	}
+}
 
 function isStatusEqual(a: StatusPayload | null, b: StatusPayload | null): boolean {
 	if (a === b) return true;
@@ -388,8 +482,12 @@ function attachVisibilityWake(): void {
 	const doc = win.document as { addEventListener?: (t: string, cb: () => void) => void; removeEventListener?: (t: string, cb: () => void) => void; hidden?: boolean } | undefined;
 	const w = win as { addEventListener?: (t: string, cb: () => void) => void; removeEventListener?: (t: string, cb: () => void) => void };
 	const onWake = () => {
-		if (doc?.hidden !== true && statusListeners.size > 0) {
-			void statusPollTick(false);
+		if (doc?.hidden === true) {
+			closeStatusStream();
+			return;
+		}
+		if (statusListeners.size > 0) {
+			if (!openMultiplexedStream()) void statusPollTick(false);
 		}
 	};
 	doc?.addEventListener?.('visibilitychange', onWake);
@@ -400,39 +498,30 @@ function attachVisibilityWake(): void {
 	};
 }
 
-export function ensureStatusPolling(): void {
+export function ensureStatusPolling(opts?: { preferStreamWhenIdle?: boolean }): void {
 	attachVisibilityWake();
-	if (statusPollTimer !== null) {
-		if (statusPollInterval !== 3000) {
-			clearInterval(statusPollTimer);
-			statusPollTimer = null;
-		} else {
-			return;
-		}
-	}
-	statusPollInterval = 3000;
+	if (openMultiplexedStream(opts?.preferStreamWhenIdle === true)) return;
+	if (statusPollTimer !== null && statusPollInterval === 3000) return;
 	void statusPollTick(false);
-	statusPollTimer = setInterval(() => { void statusPollTick(false); }, 3000);
-	(statusPollTimer as unknown as { unref?: () => void })?.unref?.();
+	startFallbackPoll(3000);
 }
 
 export function stopStatusPollingIfIdle(): void {
-	// Keep statusCache warm so opening a session never faces an empty or stale snapshot.
-	// When idle (no active mounted viewers), relax the polling interval to 15s.
-	if (statusListeners.size === 0 && statusPollTimer !== null && statusPollInterval === 3000) {
-		clearInterval(statusPollTimer);
-		statusPollInterval = 15000;
-		statusPollTimer = setInterval(() => { void statusPollTick(false); }, 15000);
-		(statusPollTimer as unknown as { unref?: () => void })?.unref?.();
+	if (statusListeners.size === 0) {
+		if (statusEventSource !== null) {
+			closeStatusStream();
+			startFallbackPoll(15000);
+		} else if (statusPollTimer !== null && statusPollInterval === 3000) {
+			startFallbackPoll(15000);
+		}
 	}
 }
 
-/** Stop the shared poll loop (plugin teardown / reload). */
+/** Stop the shared poll loop and multiplexed SSE stream (plugin teardown / reload). */
 export function disposeStatusPolling(): void {
-	if (statusPollTimer !== null) {
-		clearInterval(statusPollTimer);
-		statusPollTimer = null;
-	}
+	closeStatusStream();
+	stopPollTimerOnly();
+	statusSseBackoffMs = 4000;
 	visibilityCleanup?.();
 	visibilityCleanup = null;
 	lastEtag = null;

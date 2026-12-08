@@ -5,6 +5,7 @@ import type { HostServices } from '../../host/services.ts'
 import { authorizePluginRequest, type HttpRequestLike } from '../../host/media-route.ts'
 import { methodOf, sendJson, type RawRes, type RouteRegistrar, type WebServerLike } from './respond.ts'
 import { register as registerStatus } from './routes/status.ts'
+import { register as registerEvents } from './routes/events.ts'
 import { register as registerSessionView } from './routes/session-view.ts'
 import { register as registerPool } from './routes/pool.ts'
 import { register as registerPoolExtras } from './routes/pool-extras.ts'
@@ -64,6 +65,7 @@ export function registerRoutes(webServer: WebServerLike, services: HostServices)
     if (typeof d === 'function') disposers.push(d)
   }
   registerStatus(reg, services)
+  const disposeEventsStreams = registerEvents(reg, services)
   registerSessionView(reg, services)
   registerPool(reg, services)
   registerPoolExtras(reg, services)
@@ -79,6 +81,7 @@ export function registerRoutes(webServer: WebServerLike, services: HostServices)
   registerConversations(reg, services)
   const disposeLease = registerLease(reg, services, webServer.port)
   return () => {
+    disposeEventsStreams()
     disposeBtwStreams()
     disposeLease()
     for (const d of disposers) {

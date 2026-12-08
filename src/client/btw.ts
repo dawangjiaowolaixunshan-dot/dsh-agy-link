@@ -15,7 +15,8 @@ interface SessionBtwRecord {
   view: BtwSessionView
   listeners: Set<(view: BtwSessionView) => void>
   es: { close(): void; readyState?: number } | null
-  pollTimer: ReturnType<typeof setInterval> | null
+  pollTimer: ReturnType<typeof setTimeout> | null
+  pollBackoffMs: number
   reconnectTimer: ReturnType<typeof setTimeout> | null
   sseFailures: number
   retiredEpochs: Set<string>
@@ -36,6 +37,7 @@ function getRecord(sessionId: string): SessionBtwRecord {
       listeners: new Set(),
       es: null,
       pollTimer: null,
+      pollBackoffMs: 1200,
       reconnectTimer: null,
       sseFailures: 0,
       retiredEpochs: new Set(),
@@ -90,9 +92,10 @@ function closeTransport(rec: SessionBtwRecord): void {
     rec.es = null
   }
   if (rec.pollTimer !== null) {
-    clearInterval(rec.pollTimer)
+    clearTimeout(rec.pollTimer)
     rec.pollTimer = null
   }
+  rec.pollBackoffMs = 1200
   if (rec.reconnectTimer !== null) {
     clearTimeout(rec.reconnectTimer)
     rec.reconnectTimer = null
@@ -162,12 +165,36 @@ function syncConnection(sessionId: string, rec: SessionBtwRecord): void {
   startPollFallback(sessionId, rec)
 }
 
+const BTW_FALLBACK_INIT_MS = 1200
+const BTW_FALLBACK_MAX_MS = 4000
+
 function startPollFallback(sessionId: string, rec: SessionBtwRecord): void {
   if (rec.pollTimer !== null || rec.listeners.size === 0) return
-  rec.pollTimer = setInterval(() => {
-    void refreshBtwState(sessionId)
-  }, 600)
-  ;(rec.pollTimer as unknown as { unref?: () => void }).unref?.()
+  const scheduleNext = (): void => {
+    if (rec.listeners.size === 0 || rec.es !== null) {
+      rec.pollTimer = null
+      return
+    }
+    const delay = rec.pollBackoffMs
+    rec.pollTimer = setTimeout(() => {
+      rec.pollTimer = null
+      if (rec.listeners.size === 0 || rec.es !== null) return
+      const hidden = (win.document as { hidden?: boolean } | undefined)?.hidden === true
+      if (!hidden) {
+        const beforeRev = rec.view.revision
+        void refreshBtwState(sessionId).then((next) => {
+          rec.pollBackoffMs = next && next.revision !== beforeRev
+            ? BTW_FALLBACK_INIT_MS
+            : Math.min(BTW_FALLBACK_MAX_MS, Math.round(rec.pollBackoffMs * 1.6))
+        }).finally(() => scheduleNext())
+        return
+      }
+      rec.pollBackoffMs = Math.min(BTW_FALLBACK_MAX_MS, Math.round(rec.pollBackoffMs * 1.6))
+      scheduleNext()
+    }, delay)
+    ;(rec.pollTimer as unknown as { unref?: () => void }).unref?.()
+  }
+  scheduleNext()
 }
 
 export async function refreshBtwState(sessionId: string): Promise<BtwSessionView | null> {

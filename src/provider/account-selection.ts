@@ -298,9 +298,10 @@ function finalizeSelectedDecision(
   family: ModelFamily,
   activeModel: string,
   quotaModel: string,
+  isAux = false,
 ): AccountSelectionResult {
   if (decision.tier === 'gemini_api_key') {
-    deps.geminiKeys?.markActive(decision.key.id)
+    if (!isAux) deps.geminiKeys?.markActive(decision.key.id)
     const acc = deps.geminiKeys
       ? deps.geminiKeys.buildAccountForKey(decision.key, curCfg.proxyUrl)
       : buildGeminiKeyAccount(curCfg.proxyUrl, undefined, decision.key)
@@ -316,7 +317,7 @@ function finalizeSelectedDecision(
     }
   }
   if (decision.tier === 'pool_credits') {
-    if (deps.pool && quotaModel === '') deps.pool.markCreditsAccountActive?.(decision.account.id)
+    if (!isAux && deps.pool && quotaModel === '') deps.pool.markCreditsAccountActive?.(decision.account.id)
     return {
       account: decision.account,
       family,
@@ -327,7 +328,7 @@ function finalizeSelectedDecision(
       effectiveCfg: curCfg,
     }
   }
-  if (deps.pool && quotaModel === '') {
+  if (!isAux && deps.pool && quotaModel === '') {
     if (typeof deps.pool.markAccountActive === 'function') deps.pool.markAccountActive(decision.account.id, family)
     else deps.pool.setActiveAccount(decision.account.id, family)
   }
@@ -366,7 +367,10 @@ export async function selectSessionAccount(input: AccountSelectionInput): Promis
     const l1Pick = pool
       ? () => {
           const hasAvoid = input.avoidAccountIds !== undefined && input.avoidAccountIds.length > 0
-          const picked = (quotaModel !== '' || hasAvoid) && typeof pool.findAccount === 'function'
+          // Auxiliary tasks (/atw, translation, image, title) must use read-only
+          // selection (`findAccount`) so they never rotate or evict the main
+          // session's pinned active credential slot.
+          const picked = (isAux || quotaModel !== '' || hasAvoid) && typeof pool.findAccount === 'function'
             ? pool.findAccount(family, activeModel, quotaModel !== '' ? quotaModel : undefined, input.avoidAccountIds) ?? undefined
             : pool.selectAccount(family, activeModel) ?? undefined
           return quotaClear(picked) ? picked : undefined
@@ -389,7 +393,7 @@ export async function selectSessionAccount(input: AccountSelectionInput): Promis
 
   let { decision, curCfg } = evaluate(deps.getConfig?.() ?? cfg)
   if (decision.kind === 'selected') {
-    return finalizeSelectedDecision(deps, curCfg, decision, family, activeModel, quotaModel)
+    return finalizeSelectedDecision(deps, curCfg, decision, family, activeModel, quotaModel, isAux)
   }
 
   if (curCfg.authMode === 'gemini_api_key') {
@@ -398,7 +402,7 @@ export async function selectSessionAccount(input: AccountSelectionInput): Promis
       curCfg = waited.curCfg
       decision = waited.decision
       if (decision.kind === 'selected') {
-        return finalizeSelectedDecision(deps, curCfg, decision, family, activeModel, quotaModel)
+        return finalizeSelectedDecision(deps, curCfg, decision, family, activeModel, quotaModel, isAux)
       }
     }
     throw buildKeyOnlyUnavailableError(activeModel, decision, curCfg.poolResetWaitMs)
@@ -424,7 +428,7 @@ export async function selectSessionAccount(input: AccountSelectionInput): Promis
     curCfg = waited.curCfg
     decision = waited.decision
     if (decision.kind === 'selected') {
-      return finalizeSelectedDecision(deps, curCfg, decision, family, activeModel, quotaModel)
+      return finalizeSelectedDecision(deps, curCfg, decision, family, activeModel, quotaModel, isAux)
     }
   }
   if (hasPoolAccounts) {

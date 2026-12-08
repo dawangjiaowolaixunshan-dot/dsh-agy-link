@@ -21,7 +21,17 @@ const MAX_RUNS = 16
 /** Steps kept per run: a long turn can mirror hundreds. */
 const MAX_STEPS_PER_RUN = 4000
 
+type ToolSeatUpdateListener = (runId: string, seats: Record<string, ToolSeatEntry>) => void
+
 const byRun = new Map<string, Map<number, ToolSeatEntry>>()
+const updateListeners = new Set<ToolSeatUpdateListener>()
+
+export function subscribeToolSeatUpdates(listener: ToolSeatUpdateListener): () => void {
+  updateListeners.add(listener)
+  return () => {
+    updateListeners.delete(listener)
+  }
+}
 
 function touch(runId: string): Map<number, ToolSeatEntry> {
   let steps = byRun.get(runId)
@@ -52,6 +62,16 @@ export function noteToolSeat(runId: string, step: number, tool: string, model: s
     const oldest = steps.keys().next()
     if (oldest.done === true) break
     steps.delete(oldest.value)
+  }
+  if (updateListeners.size > 0) {
+    const snapshot = toolSeatsForRun(runId)
+    for (const listener of [...updateListeners]) {
+      try {
+        listener(runId, snapshot)
+      } catch {
+        // isolate subscriber errors
+      }
+    }
   }
 }
 
