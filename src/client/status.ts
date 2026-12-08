@@ -333,6 +333,12 @@ function publishStatus(st: StatusPayload, etag: string | null = null, preSeriali
 	lastPublishedEtag = etag;
 	lastPublishedJson = comparable;
 	setBuiltInMediaPreviewOnly(st.builtInMediaPreviewOnly === true);
+	// Publish single-authority auto-compact coordination flag so companion
+	// workspace plugins (e.g. dsh-finder-reveal) defer when CLI override owns compaction.
+	const managedCompact = typeof st.autoCompactOverride === 'string' && st.autoCompactOverride.trim() !== '';
+	if (typeof window !== 'undefined') {
+		(window as unknown as Record<string, unknown>).__dshAgyLinkAutoCompactManaged = managedCompact;
+	}
 	if (persistable !== null) {
 		schedulePersistStatus(persistable);
 	}

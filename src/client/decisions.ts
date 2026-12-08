@@ -1,8 +1,8 @@
 import { ASKLIST_CSS, BRACKET_OPT_RE, enhanceBracketedAskLists } from './decisions-asklist.ts';
 import { insertTextIntoChatComposer, type InsertComposerOptions } from './decisions-composer.ts';
-import { observeBodyMutations } from './dom-observer.ts';
+import { observeBodyMutations, registerSettleScan } from './dom-observer.ts';
 import { translateOr } from './i18n-bridge.ts';
-import { isInteractionLocked, onScrollSettle } from './scroll-guard.ts';
+import { isInteractionLocked } from './scroll-guard.ts';
 
 export { insertTextIntoChatComposer, type InsertComposerOptions };
 
@@ -362,8 +362,8 @@ export function installDecisionChips(): () => void {
     () => scanAndEnhanceDecisions(),
   );
 
-  unbindDecisionSettle = onScrollSettle(() => {
-    scheduleDecisionScan(200);
+  unbindDecisionSettle = registerSettleScan(() => {
+    scanAndEnhanceDecisions();
   });
 
   const dispose = (): void => {

@@ -1,6 +1,6 @@
 // DOM scanner that turns rendered image/media alt-text and file links into previews and native file handlers.
-import { observeBodyMutations } from '../dom-observer.ts';
-import { isInteractionLocked, onScrollSettle } from '../scroll-guard.ts';
+import { observeBodyMutations, registerSettleScan } from '../dom-observer.ts';
+import { isInteractionLocked } from '../scroll-guard.ts';
 import { translateOr } from '../i18n-bridge.ts';
 import { buildMediaUrl, getOrigin, isImageFile, isVideoFile, isAudioFile, isLocalFilePath, openInSystem, shouldUseBuiltInMediaOnly } from './media.ts';
 import { enhanceAudioLink } from './audio.ts';
@@ -525,6 +525,7 @@ function scheduleImageScan(delayMs = 100): void {
 }
 
 function handleGlobalLinkClick(e: MouseEvent): void {
+  if (e.defaultPrevented) return;
   const target = e.target as HTMLElement | null;
   const a = target?.closest('a') as HTMLAnchorElement | null;
   if (!a) return;
@@ -534,6 +535,12 @@ function handleGlobalLinkClick(e: MouseEvent): void {
   const rawHref = a.getAttribute('href') ?? '';
   const resolvedHref = a.href ?? '';
   if (rawHref.includes('/plugins/agy-link/embed') || resolvedHref.includes('/plugins/agy-link/embed')) return;
+  // Defer generic local file clicks to the dedicated workspace file handler
+  // (dsh-finder-reveal) when installed, preventing dual capture-phase conflicts.
+  const fileHandlerOwner = (window as unknown as Record<string, unknown>).__dshWorkspaceFileHandlerOwner;
+  if (fileHandlerOwner === 'dsh-finder-reveal' && !rawHref.includes('/plugins/agy-link/') && !resolvedHref.includes('/plugins/agy-link/')) {
+    return;
+  }
   if (rawHref.startsWith('file://') || resolvedHref.startsWith('file://') || isLocalFilePath(rawHref)) {
     const pathToUse = rawHref.startsWith('file://') ? rawHref : (resolvedHref.startsWith('file://') ? resolvedHref : (rawHref || resolvedHref));
     if (/^https?:\/\//i.test(pathToUse) && !pathToUse.includes('/plugins/agy-link/')) return;
@@ -558,8 +565,8 @@ export function installImageEnhancer(ctx?: any): () => void {
     () => scanAndEnhanceImages(),
   );
 
-  unbindImageSettle = onScrollSettle(() => {
-    scheduleImageScan(100);
+  unbindImageSettle = registerSettleScan(() => {
+    scanAndEnhanceImages();
   });
 
   delegatedClickListener = handleGlobalLinkClick;

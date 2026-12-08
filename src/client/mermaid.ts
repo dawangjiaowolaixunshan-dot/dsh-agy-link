@@ -19,8 +19,7 @@
 // loading) and mermaid-render (overlay/scanner); this file owns the observer
 // lifecycle and re-exports the original public API.
 
-import { observeBodyMutations } from './dom-observer.ts'
-import { onScrollSettle } from './scroll-guard.ts'
+import { observeBodyMutations, registerSettleScan } from './dom-observer.ts'
 import { injectStyles } from './mermaid-loader.ts'
 import { cleanupTempElements, scan, scheduleScan, cancelScheduledScan } from './mermaid-render.ts'
 
@@ -56,8 +55,8 @@ export function installMermaidRendering(): () => void {
 			scan()
 		},
 	)
-	unbindMermaidSettle = onScrollSettle(() => {
-		scheduleScan(160)
+	unbindMermaidSettle = registerSettleScan(() => {
+		scan()
 	})
 	return disposeMermaidRendering
 }

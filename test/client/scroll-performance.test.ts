@@ -16,7 +16,7 @@ const { JSDOM } = nodeRequire('jsdom') as { JSDOM: new (html?: string, options?:
 const ReactDOMClient = nodeRequire('react-dom/client') as any;
 const testUtils = nodeRequire('react-dom/test-utils') as any;
 
-import { activeBodyObserverCountForTest, observeBodyMutations } from '../../src/client/dom-observer.ts';
+import { activeBodyObserverCountForTest, activeSettleScannerCountForTest, observeBodyMutations } from '../../src/client/dom-observer.ts';
 import { installAgentEmbedRenderer } from '../../src/client/embed.ts';
 import { installSettingsNavIcon } from '../../src/client/icons.ts';
 import { installAutoExpandReasoning, disposeAutoExpandReasoning } from '../../src/client/reasoning.ts';
@@ -320,6 +320,17 @@ test('perf P1-1: all 6 DOM scanners share one body observer and gate callbacks w
 	document.body.appendChild(document.createElement('div'));
 	await Promise.resolve();
 	assert.equal(dispatches, 1, 'shared observer resumes dispatch once unlocked');
+	assert.equal(activeSettleScannerCountForTest(), 6, 'all 6 scanners register into the unified settle batch');
+
+	let rafCalls = 0;
+	const origRaf = globalThis.requestAnimationFrame;
+	setGlobal('requestAnimationFrame', (cb: (t: number) => void) => {
+		rafCalls++;
+		return origRaf(cb);
+	});
+	settleScrollForTest();
+	assert.equal(rafCalls, 1, 'all 6 scanners coalesce into ONE shared requestAnimationFrame on scroll settle');
+	await wait(20);
 });
 
 test('perf P0-5: TranslateAction skips hidden/scrolled-past probes, caches settled probes, and ignores unrelated status ticks', async () => {

@@ -1,5 +1,5 @@
-import { observeBodyMutations } from './dom-observer.ts';
-import { isInteractionLocked, onScrollSettle } from './scroll-guard.ts';
+import { observeBodyMutations, registerSettleScan } from './dom-observer.ts';
+import { isInteractionLocked } from './scroll-guard.ts';
 
 // Client-side reasoning presentation (dsh-agy-link).
 //
@@ -202,8 +202,8 @@ export function installAutoExpandReasoning(): () => void {
 		() => scheduleScan(150),
 		() => scanThinkingRows(),
 	);
-	unbindSettle = onScrollSettle(() => {
-		scheduleScan(60);
+	unbindSettle = registerSettleScan(() => {
+		scanThinkingRows();
 	});
 	return disposeAutoExpandReasoning;
 }

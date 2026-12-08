@@ -1,7 +1,7 @@
 // Generative UI renderer: upgrades `/plugins/agy-link/embed?path=...` links
 // produced from `<agent-embed>` into sandboxed, auto-resizing, theme-synced iframes.
-import { isInteractionLocked, onScrollSettle } from './scroll-guard.ts';
-import { observeBodyMutations } from './dom-observer.ts';
+import { isInteractionLocked } from './scroll-guard.ts';
+import { observeBodyMutations, registerSettleScan } from './dom-observer.ts';
 import { translateOr } from './i18n-bridge.ts';
 import { getOrigin, openInSystem } from './images/media.ts';
 import { openInRightSidebar } from './images/scanner.ts';
@@ -317,7 +317,7 @@ export function installAgentEmbedRenderer(): () => void {
 
 	const themeObserver = typeof MutationObserver === 'function' ? new MutationObserver(() => onThemeMutation()) : null;
 	const unbindBody = observeBodyMutations(() => scheduleScan(100), () => scan(), { deferWhileLoading: false });
-	const unbindSettle = onScrollSettle(() => scheduleScan(130));
+	const unbindSettle = registerSettleScan(() => scan());
 
 	window.addEventListener('message', onMessage);
 	if (document.documentElement) {

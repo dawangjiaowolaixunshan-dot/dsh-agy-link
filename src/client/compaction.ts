@@ -1,5 +1,5 @@
-import { observeBodyMutations } from './dom-observer.ts';
-import { isInteractionLocked, onScrollSettle } from './scroll-guard.ts';
+import { observeBodyMutations, registerSettleScan } from './dom-observer.ts';
+import { isInteractionLocked } from './scroll-guard.ts';
 import { formatTokenCount, calcTokenReduction, formatCompactionSummary } from '../common/compaction.ts';
 import { translateOr } from './i18n-bridge.ts';
 
@@ -421,8 +421,8 @@ export function installCompactionCard(): () => void {
     () => scanAndEnhanceCompactionCards(),
   );
 
-  unbindCompactionSettle = onScrollSettle(() => {
-    scheduleCompactionScan(240);
+  unbindCompactionSettle = registerSettleScan(() => {
+    scanAndEnhanceCompactionCards();
   });
 
   const dispose = () => {

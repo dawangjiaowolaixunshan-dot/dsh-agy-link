@@ -4,15 +4,83 @@
 // TanStack Virtualizer scroll frame waking 6 closures and scanning records), one
 // observer gates on isInteractionLocked() first and fans mutations out only
 // while the timeline is idle and unobstructed.
-import { isInteractionLocked } from './scroll-guard.ts';
+import { isInteractionLocked, onScrollSettle } from './scroll-guard.ts';
 
 type MutationHandler = (mutations: readonly MutationRecord[]) => void;
 
 const handlers = new Set<MutationHandler>();
+const settleScanners = new Set<() => void>();
 const pendingReady = new Set<() => void>();
 let sharedObserver: MutationObserver | null = null;
 let observedBody: Element | null = null;
 let readyBound = false;
+let unbindSharedSettle: (() => void) | null = null;
+let settleFrameId: number | ReturnType<typeof setTimeout> | null = null;
+let settleFrameUsesRaf = false;
+
+function cancelPendingSettleFrame(): void {
+	if (settleFrameId === null) return;
+	if (settleFrameUsesRaf && typeof cancelAnimationFrame === 'function') {
+		cancelAnimationFrame(settleFrameId as number);
+	} else {
+		clearTimeout(settleFrameId as ReturnType<typeof setTimeout>);
+	}
+	settleFrameId = null;
+	settleFrameUsesRaf = false;
+}
+
+function flushSettleBatch(): void {
+	settleFrameId = null;
+	settleFrameUsesRaf = false;
+	if (isInteractionLocked() || settleScanners.size === 0) return;
+	for (const fn of [...settleScanners]) {
+		try {
+			fn();
+		} catch {
+			// isolate individual scanner failures
+		}
+	}
+}
+
+function scheduleSettleBatch(): void {
+	if (settleScanners.size === 0 || settleFrameId !== null) return;
+	if (typeof requestAnimationFrame === 'function') {
+		settleFrameUsesRaf = true;
+		settleFrameId = requestAnimationFrame(flushSettleBatch);
+	} else {
+		settleFrameUsesRaf = false;
+		settleFrameId = setTimeout(flushSettleBatch, 0);
+	}
+}
+
+/**
+ * Register a conversation DOM scanner to run inside the single shared rAF
+ * batch once scrolling settles (replacing 6 staggered per-scanner timers).
+ */
+export function registerSettleScan(fn: () => void): () => void {
+	if (typeof document === 'undefined') return () => {};
+	settleScanners.add(fn);
+	if (unbindSharedSettle === null) {
+		unbindSharedSettle = onScrollSettle(scheduleSettleBatch);
+	}
+	let disposed = false;
+	return () => {
+		if (disposed) return;
+		disposed = true;
+		settleScanners.delete(fn);
+		if (settleScanners.size === 0) {
+			cancelPendingSettleFrame();
+			if (unbindSharedSettle !== null) {
+				unbindSharedSettle();
+				unbindSharedSettle = null;
+			}
+		}
+	};
+}
+
+export function activeSettleScannerCountForTest(): number {
+	return settleScanners.size;
+}
 
 function attachObserver(): void {
 	if (handlers.size === 0) return;

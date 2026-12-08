@@ -10,6 +10,7 @@ import type { BtwEntry, BtwSessionView, BtwThread, BtwToolStep } from '../common
 import { win } from './api.ts'
 import { BRAND_PATHS } from './brand-icons.ts'
 import { BTW_STYLE_ID, injectBtwStyles } from './btw-styles.ts'
+import { insertTextIntoChatComposer } from './decisions-composer.ts'
 import { translateOr } from './i18n-bridge.ts'
 import { h, useEffect, useRef, useState } from './react.ts'
 import { renderMarkdown } from './translate-card.ts'
@@ -46,6 +47,27 @@ function toolGlyph(state: BtwToolStep['state']): string {
   if (state === 'done') return '✓'
   if (state === 'error') return '✕'
   return '⋯'
+}
+
+const MAX_DISTILL_CHARS = 1200
+
+/**
+ * Distill a side-question answer into a concise, prefix-tagged note suitable
+ * for one-click injection into the main chat composer without polluting history.
+ */
+export function buildBtwComposerSummary(
+  entry: Pick<BtwEntry, 'question' | 'answer'>,
+  t?: BtwCardProps['t'],
+): string {
+  const prefix = tr(t, 'btw.insertPrefix', '[Side-Check Conclusion]')
+  const topic = entry.question.replace(/\s+/g, ' ').trim().slice(0, 60)
+  let body = entry.answer.replace(/\r\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim()
+  if (body.length > MAX_DISTILL_CHARS) {
+    const head = body.slice(0, 820).trimEnd()
+    const tail = body.slice(-260).trimStart()
+    body = `${head}\n...\n${tail}`
+  }
+  return topic ? `${prefix} (${topic})\n${body}` : `${prefix}\n${body}`
 }
 
 function resolveThreads(view: BtwSessionView): BtwThread[] {
@@ -134,6 +156,7 @@ export function BtwCard(props: BtwCardProps): unknown {
   const [collapsed, setCollapsed] = useState(false)
   const [openTools, setOpenTools] = useState<Record<string, boolean>>({})
   const [copied, setCopied] = useState(false)
+  const [inserted, setInserted] = useState(false)
   const [draft, setDraft] = useState('')
   const [draftNew, setDraftNew] = useState<{ active: boolean; atRev: number; atEpoch: string | undefined }>({
     active: false,
@@ -184,6 +207,16 @@ export function BtwCard(props: BtwCardProps): unknown {
       setCopied(true)
       setTimeout(() => setCopied(false), 1500)
     }).catch(() => undefined)
+  }
+
+  const insertConclusionToComposer = (): void => {
+    if (!latestWithAnswer) return
+    const summary = buildBtwComposerSummary(latestWithAnswer, t)
+    const ok = insertTextIntoChatComposer(summary)
+    if (ok) {
+      setInserted(true)
+      setTimeout(() => setInserted(false), 1500)
+    }
   }
 
   const exitDraftNew = (): void => setDraftNew({ active: false, atRev: 0, atEpoch: undefined })
@@ -284,6 +317,19 @@ export function BtwCard(props: BtwCardProps): unknown {
                   },
                 },
                 '+ ' + tr(t, 'btw.newThread', 'New'),
+              )
+            : null,
+          latestWithAnswer && !isDraftNew
+            ? h(
+                'button',
+                {
+                  type: 'button',
+                  className: 'agy-btw-btn',
+                  'data-btw-insert-composer': '',
+                  title: tr(t, 'btw.insertToComposerHint', 'Distill conclusion into the main chat input'),
+                  onClick: insertConclusionToComposer,
+                },
+                inserted ? tr(t, 'btw.insertedToComposer', 'Inserted') : tr(t, 'btw.insertToComposer', 'To Main Input'),
               )
             : null,
           latestWithAnswer && !isDraftNew

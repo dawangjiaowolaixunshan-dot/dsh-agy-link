@@ -196,6 +196,8 @@ function isOnlyConversationMutation(mutations: readonly MutationRecord[]): boole
 	return true;
 }
 
+const DIALOG_ROOT_SELECTOR = '[role="dialog"], .dsh-settings-nav';
+
 export function installSettingsNavIcon(_ctx: unknown, resolveLabel: () => string): () => void {
 	if (typeof document === 'undefined') return () => {};
 	const tag = document.createElement('style');
@@ -207,14 +209,41 @@ export function installSettingsNavIcon(_ctx: unknown, resolveLabel: () => string
 	let disposed = false;
 	let syncTimer: ReturnType<typeof setTimeout> | null = null;
 	let unbindScrollIdle: (() => void) | null = null;
+	let portalObserver: MutationObserver | null = null;
+	const dialogObservers = new Map<Element, MutationObserver>();
+
+	const attachDialogObservers = () => {
+		if (disposed || typeof MutationObserver !== 'function') return;
+		const activeRoots = new Set(Array.from(document.querySelectorAll(DIALOG_ROOT_SELECTOR)));
+		for (const [el, obs] of dialogObservers) {
+			if (!activeRoots.has(el) || !el.isConnected) {
+				obs.disconnect();
+				dialogObservers.delete(el);
+			}
+		}
+		for (const root of activeRoots) {
+			if (dialogObservers.has(root)) continue;
+			try {
+				const obs = new MutationObserver((mutations) => schedule(mutations));
+				obs.observe(root, {
+					childList: true,
+					subtree: true,
+					attributeFilter: [NAV_ICON_MARKER],
+				});
+				dialogObservers.set(root, obs);
+			} catch {
+				// ignore individual dialog observer errors
+			}
+		}
+	};
+
 	const sync = () => {
 		syncTimer = null;
 		if (disposed || isScrollActive()) return;
+		attachDialogObservers();
+		if (dialogObservers.size === 0) return;
 		const wanted = resolveLabel();
-		// Only touch the DOM when the marker is not already correct. Unconditional
-		// writes made every sync pass enqueue another sync pass (the observer
-		// watches this very attribute), which turned a single host re-render into
-		// a self-sustaining loop during streaming/scroll reflows (2026-10-23).
+		// Only touch the DOM when the marker is not already correct.
 		for (const row of Array.from(document.querySelectorAll(NAV_ROW_SELECTOR))) {
 			const shouldMark = isOwnNavRow(row.textContent, wanted);
 			const marked = row.hasAttribute(NAV_ICON_MARKER);
@@ -222,6 +251,9 @@ export function installSettingsNavIcon(_ctx: unknown, resolveLabel: () => string
 			if (shouldMark) row.setAttribute(NAV_ICON_MARKER, '');
 			else row.removeAttribute(NAV_ICON_MARKER);
 		}
+		// Drain self-induced attribute mutations written during this sync pass so
+		// scoped dialog observers never schedule a redundant follow-up sweep.
+		for (const obs of dialogObservers.values()) obs.takeRecords();
 	};
 	const schedule = (mutations?: readonly MutationRecord[]) => {
 		if (disposed) return;
@@ -241,22 +273,18 @@ export function installSettingsNavIcon(_ctx: unknown, resolveLabel: () => string
 		syncTimer = setTimeout(sync, NAV_SYNC_DEBOUNCE_MS);
 	};
 	sync();
-	let observer: MutationObserver | null = null;
 	const setupObserver = () => {
-		if (disposed || !document.body) return;
+		if (disposed || !document.body || typeof MutationObserver !== 'function') return;
+		attachDialogObservers();
 		try {
-			observer = new MutationObserver((mutations) => schedule(mutations));
-			// attributeFilter is load-bearing: sync() writes NAV_ICON_MARKER, and an
-			// unfiltered subtree observer re-fires on its own writes (measured 5
-			// self-induced passes per host mutation). characterData is deliberately
-			// NOT observed — label text changes arrive as childList of the row, and
-			// watching every text node made the host's streaming output drive full
-			// nav sweeps.
-			observer.observe(document.body, {
-				childList: true,
-				subtree: true,
-				attributeFilter: [NAV_ICON_MARKER],
+			// Watch direct body children only (zero wakeups from conversation streaming
+			// or virtualizer subtree churn) and attach scoped observers only while a
+			// settings dialog is actually mounted.
+			portalObserver = new MutationObserver((mutations) => {
+				attachDialogObservers();
+				if (dialogObservers.size > 0) schedule(mutations);
 			});
+			portalObserver.observe(document.body, { childList: true, subtree: false });
 		} catch (err) {
 			console.warn('[dsh-agy-link] nav icon observer setup failed:', err);
 		}
@@ -277,10 +305,12 @@ export function installSettingsNavIcon(_ctx: unknown, resolveLabel: () => string
 			unbindScrollIdle = null;
 		}
 		window.removeEventListener('DOMContentLoaded', setupObserver);
-		if (observer !== null) {
-			observer.disconnect();
-			observer = null;
+		if (portalObserver !== null) {
+			portalObserver.disconnect();
+			portalObserver = null;
 		}
+		for (const obs of dialogObservers.values()) obs.disconnect();
+		dialogObservers.clear();
 		for (const row of Array.from(document.querySelectorAll(`[${NAV_ICON_MARKER}]`))) {
 			row.removeAttribute(NAV_ICON_MARKER);
 		}
