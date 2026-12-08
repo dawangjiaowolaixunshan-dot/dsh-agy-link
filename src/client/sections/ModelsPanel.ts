@@ -11,7 +11,7 @@
 //     (config/env escape hatch). Such a chip shows as dimmed and explains why,
 //     so a ticked-but-invisible model is never a silent mystery.
 
-import { h } from '../react.ts';
+import { h, useRef } from '../react.ts';
 import { S } from '../styles.ts';
 import { Button } from '../ui/Button.ts';
 import type { Translator } from '../hooks/useTranslation.ts';
@@ -90,17 +90,30 @@ export function ModelsPanel({ t, catalogModels, hiddenModelSet, selectedModelSet
 	const isVisible = (id: string): boolean => !hiddenModelSet.has(id) && isTicked(id);
 	const visibleCount = catalogModels.filter((m) => isVisible(m.id)).length;
 	const busy = loadingAction === 'config:selectedModels' || loadingAction === 'config:hiddenModels';
+	const pendingRef = useRef<{ hidden: string[]; selected: string[] } | null>(null);
+	if (!busy) pendingRef.current = null;
 
 	const onChipClick = (id: string): void => {
+		const baseHidden = pendingRef.current?.hidden ?? Array.from(hiddenModelSet);
+		const baseSelected = pendingRef.current?.selected ?? selected;
 		const plan = planChipClick({
 			id,
 			catalogIds: catalogModels.map((m) => m.id),
-			hidden: Array.from(hiddenModelSet),
-			selected,
+			hidden: baseHidden,
+			selected: baseSelected,
 		});
+		const nextState = {
+			hidden: plan.hidden ?? baseHidden,
+			selected: plan.selected ?? baseSelected,
+		};
+		pendingRef.current = nextState;
 		void (async () => {
-			if (plan.hidden !== undefined && setHiddenModels !== undefined) await setHiddenModels(plan.hidden);
-			if (plan.selected !== undefined) await setSelectedModels(plan.selected);
+			try {
+				if (plan.hidden !== undefined && setHiddenModels !== undefined) await setHiddenModels(plan.hidden);
+				if (plan.selected !== undefined) await setSelectedModels(plan.selected);
+			} finally {
+				if (pendingRef.current === nextState) pendingRef.current = null;
+			}
 		})();
 	};
 

@@ -233,10 +233,12 @@ export function buildCompactionRow(notice: {
 
   const metricsBar = document.createElement('div');
   metricsBar.className = 'agy-compaction-metrics-bar';
+  const beforeLabel = translateOr('compaction.before', 'Before:');
+  const afterLabel = translateOr('compaction.after', 'After:');
   metricsBar.innerHTML = `
-    <span class="agy-metric-item"><strong>压缩前:</strong> ${formatTokenCount(beforeTokens)} tokens</span>
+    <span class="agy-metric-item"><strong>${beforeLabel}</strong> ${formatTokenCount(beforeTokens)} tokens</span>
     <span class="agy-metric-arrow">→</span>
-    <span class="agy-metric-item"><strong>压缩后:</strong> ${formatTokenCount(afterTokens)} tokens</span>
+    <span class="agy-metric-item"><strong>${afterLabel}</strong> ${formatTokenCount(afterTokens)} tokens</span>
     <span class="agy-metric-badge">${reductionLabel}</span>
   `;
   body.appendChild(metricsBar);
@@ -266,12 +268,13 @@ export function buildCompactionRow(notice: {
  * Scan DOM for compaction markers and transform them into
  * the interactive DeepSeek-like Compaction Card.
  */
-export function scanAndEnhanceCompactionCards(root: ParentNode = document): void {
+export function scanAndEnhanceCompactionCards(root?: ParentNode): void {
   if (typeof document === 'undefined') return;
   if (isInteractionLocked()) return;
+  const scope: ParentNode = root ?? document.querySelector?.('[data-conversation-scroll]') ?? document;
 
   // 1. Modern markdown links: a[href*="#agy-compaction"]
-  const anchors = root.querySelectorAll<HTMLAnchorElement>('a[href*="#agy-compaction"]:not([data-agy-compaction-rendered="true"])');
+  const anchors = scope.querySelectorAll<HTMLAnchorElement>('a[href*="#agy-compaction"]:not([data-agy-compaction-rendered="true"])');
   for (const anchor of Array.from(anchors)) {
     anchor.setAttribute('data-agy-compaction-rendered', 'true');
     if (typeof anchor.closest === 'function' && anchor.closest('[data-agy-native-card="true"]') !== null) continue;
@@ -314,7 +317,7 @@ export function scanAndEnhanceCompactionCards(root: ParentNode = document): void
   }
 
   // 2. Legacy elements: .agy-compaction-card
-  const cards = root.querySelectorAll<HTMLElement>('.agy-compaction-card:not([data-agy-compaction-rendered="true"])');
+  const cards = scope.querySelectorAll<HTMLElement>('.agy-compaction-card:not([data-agy-compaction-rendered="true"])');
   for (const card of Array.from(cards)) {
     card.setAttribute('data-agy-compaction-rendered', 'true');
 
@@ -335,7 +338,7 @@ export function scanAndEnhanceCompactionCards(root: ParentNode = document): void
   }
 
   // 3. Legacy escaped <p> containing <div class="agy-compaction-card"...>
-  const paragraphs = root.querySelectorAll<HTMLElement>(
+  const paragraphs = scope.querySelectorAll<HTMLElement>(
     'p:not([data-agy-compaction-scanned="true"]):not([data-agy-compaction-rendered="true"])',
   );
   for (const p of Array.from(paragraphs)) {

@@ -47,9 +47,23 @@ for (const file of files) {
   })
 }
 
+const BUNDLE_BUDGETS = {
+  'dist/client.js': 845_000,
+  'dist/index.js': 1_620_000,
+}
+
+for (const [rel, maxBytes] of Object.entries(BUNDLE_BUDGETS)) {
+  const full = path.join(root, rel)
+  if (!fs.existsSync(full)) continue
+  const bytes = fs.statSync(full).size
+  if (bytes > maxBytes) {
+    problems.push(`${rel}: ${bytes} bytes > bundle size ceiling ${maxBytes} bytes`)
+  }
+}
+
 if (problems.length) {
   console.error('Budget violations:')
   for (const p of problems) console.error('  ' + p)
   process.exit(1)
 }
-console.log(`budgets ok: ${files.length} files (${Object.keys(allow.files).length} legacy ratchet entries)`)
+console.log(`budgets ok: ${files.length} files (${Object.keys(allow.files).length} legacy ratchet entries, bundle byte guard active)`)

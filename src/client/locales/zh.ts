@@ -78,6 +78,8 @@ export const zh = {
   'mermaid.toggle': '切换图表与原始代码',
   'mermaid.parseFailed': '⚠️ Mermaid 图表解析失败，已保留原始代码呈现',
   'compaction.contextCompacted': '上下文已压缩',
+  'compaction.before': '压缩前:',
+  'compaction.after': '压缩后:',
   'question.insert': '💬 填入对话框',
   'question.inserted': '✓ 已填入对话框',
   'question.submit': '✓ 直接提交',

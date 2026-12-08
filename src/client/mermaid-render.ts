@@ -7,7 +7,7 @@
 
 import { isInteractionLocked } from './scroll-guard.ts'
 import { isKnownNonMermaidLang, isMermaidBlock, isMermaidLang } from './mermaid-config.ts'
-import { loadMermaid } from './mermaid-loader.ts'
+import { ensureMermaidTheme, loadMermaid } from './mermaid-loader.ts'
 import { translateOr } from './i18n-bridge.ts';
 
 /** Banner infostring text ("mermaid") identifies the fence language. */
@@ -197,6 +197,7 @@ async function renderInto(block: HTMLElement, source: string, lang = ''): Promis
 			mount.textContent = 'Mermaid renderer unavailable (offline). Diagram source stays below.'
 			return
 		}
+		ensureMermaidTheme(api)
 		renderSeq += 1
 		const id = 'agy-mmd-' + renderSeq
 		let targetSource = source

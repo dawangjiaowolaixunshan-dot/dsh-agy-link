@@ -16,6 +16,8 @@
 // code, blockquotes, horizontal rules and GFM pipe tables, plus inline bold,
 // italic, strikethrough, code and links.
 
+import { openInSystem } from './images/media.ts';
+import { openInRightSidebar } from './images/scanner.ts';
 import { h } from './react.ts';
 import {
 	parseInline,
@@ -31,7 +33,26 @@ export type { MdBlock, MdInline, MdListItem };
 
 // ---- Rendering --------------------------------------------------------------
 
-function renderInlineTokens(tokens: readonly MdInline[], keyPrefix: string): unknown[] {
+export interface RenderMarkdownOptions {
+	interactiveLinks?: boolean;
+}
+
+function normalizeLocalFilePath(href: string): string | null {
+	const trimmed = href.trim();
+	if (trimmed.startsWith('file://')) {
+		try {
+			return decodeURIComponent(new URL(trimmed).pathname);
+		} catch {
+			return trimmed.slice(7);
+		}
+	}
+	if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+		return trimmed.split('#')[0]?.split('?')[0] ?? trimmed;
+	}
+	return null;
+}
+
+function renderInlineTokens(tokens: readonly MdInline[], keyPrefix: string, opts?: RenderMarkdownOptions): unknown[] {
 	return tokens.map((token, index) => {
 		const key = keyPrefix + '-' + index;
 		switch (token.type) {
@@ -43,32 +64,60 @@ function renderInlineTokens(tokens: readonly MdInline[], keyPrefix: string): unk
 				return h('em', { key }, token.text);
 			case 'del':
 				return h('del', { key }, token.text);
-			case 'link':
+			case 'link': {
+				if (opts?.interactiveLinks === true) {
+					const href = token.href.trim();
+					if (/^https?:\/\//i.test(href)) {
+						return h('a', {
+							key,
+							href,
+							target: '_blank',
+							rel: 'noopener noreferrer',
+							className: 'agy-md-link agy-md-link-interactive',
+							title: href,
+						}, token.text);
+					}
+					const localPath = normalizeLocalFilePath(href);
+					if (localPath !== null) {
+						return h('a', {
+							key,
+							href,
+							className: 'agy-md-link agy-md-link-interactive',
+							title: localPath,
+							onClick: (ev: { preventDefault?: () => void; stopPropagation?: () => void }) => {
+								ev.preventDefault?.();
+								ev.stopPropagation?.();
+								if (!openInRightSidebar(localPath)) void openInSystem(localPath, false);
+							},
+						}, token.text);
+					}
+				}
 				// A link out of a plan is dead weight inside a sidebar: keep the
 				// label, keep the target as a tooltip, never navigate the shell.
 				return h('span', { key, className: 'agy-md-link', title: token.href }, token.text);
+			}
 			default:
 				return token.text;
 		}
 	});
 }
 
-function renderItem(item: MdListItem, key: string): unknown {
+function renderItem(item: MdListItem, key: string, opts?: RenderMarkdownOptions): unknown {
 	return h(
 		'li',
 		{ key, className: item.checked === null ? undefined : 'agy-md-task' },
 		item.checked === null
 			? null
 			: h('span', { className: 'agy-md-check', 'data-checked': item.checked ? 'true' : 'false' }, item.checked ? '✓' : '○'),
-		...renderInlineTokens(item.inline, key + '-i'),
-		item.children.length > 0 ? renderBlocks(item.children, key + '-c') : null,
+		...renderInlineTokens(item.inline, key + '-i', opts),
+		item.children.length > 0 ? renderBlocks(item.children, key + '-c', opts) : null,
 	);
 }
 
-function renderBlock(block: MdBlock, key: string): unknown {
+function renderBlock(block: MdBlock, key: string, opts?: RenderMarkdownOptions): unknown {
 	switch (block.type) {
 		case 'heading':
-			return h('h' + block.level, { key }, ...renderInlineTokens(block.inline, key));
+			return h('h' + block.level, { key }, ...renderInlineTokens(block.inline, key, opts));
 		case 'code':
 			return h(
 				'pre',
@@ -80,42 +129,42 @@ function renderBlock(block: MdBlock, key: string): unknown {
 			return h(
 				block.ordered ? 'ol' : 'ul',
 				{ key, start: block.ordered && block.start !== 1 ? block.start : undefined },
-				...block.items.map((item, index) => renderItem(item, key + '-' + index)),
+				...block.items.map((item, index) => renderItem(item, key + '-' + index, opts)),
 			);
 		case 'quote':
-			return h('blockquote', { key }, ...renderBlocks(block.blocks, key));
+			return h('blockquote', { key }, ...renderBlocks(block.blocks, key, opts));
 		case 'rule':
 			return h('hr', { key });
 		case 'table':
 			return h(
 				'table',
 				{ key, className: 'agy-md-table' },
-				h('thead', null, h('tr', null, ...block.header.map((cell, index) => h('th', { key: 'h' + index }, ...renderInlineTokens(cell, key + 'h' + index))))),
+				h('thead', null, h('tr', null, ...block.header.map((cell, index) => h('th', { key: 'h' + index }, ...renderInlineTokens(cell, key + 'h' + index, opts))))),
 				h(
 					'tbody',
 					null,
 					...block.rows.map((row, rowIndex) =>
-						h('tr', { key: 'r' + rowIndex }, ...row.map((cell, cellIndex) => h('td', { key: 'c' + cellIndex }, ...renderInlineTokens(cell, key + 'r' + rowIndex + 'c' + cellIndex)))),
+						h('tr', { key: 'r' + rowIndex }, ...row.map((cell, cellIndex) => h('td', { key: 'c' + cellIndex }, ...renderInlineTokens(cell, key + 'r' + rowIndex + 'c' + cellIndex, opts)))),
 					),
 				),
 			);
 		default:
-			return h('p', { key }, ...renderInlineTokens(block.inline, key));
+			return h('p', { key }, ...renderInlineTokens(block.inline, key, opts));
 	}
 }
 
-function renderBlocks(blocks: readonly MdBlock[], keyPrefix: string): unknown[] {
-	return blocks.map((block, index) => renderBlock(block, keyPrefix + '-' + index));
+function renderBlocks(blocks: readonly MdBlock[], keyPrefix: string, opts?: RenderMarkdownOptions): unknown[] {
+	return blocks.map((block, index) => renderBlock(block, keyPrefix + '-' + index, opts));
 }
 
 /** Render one Markdown document as React elements inside `.agy-md`. */
-export function renderMarkdown(text: string): unknown {
-	return h('div', { className: 'agy-md' }, ...renderBlocks(parseMarkdown(text), 'md'));
+export function renderMarkdown(text: string, opts?: RenderMarkdownOptions): unknown {
+	return h('div', { className: 'agy-md' }, ...renderBlocks(parseMarkdown(text), 'md', opts));
 }
 
 /** Render a single line of inline Markdown (checklist rows, captions). */
-export function renderInline(text: string): unknown {
-	return h('span', { className: 'agy-md agy-md-inline' }, ...renderInlineTokens(parseInline(text), 'in'));
+export function renderInline(text: string, opts?: RenderMarkdownOptions): unknown {
+	return h('span', { className: 'agy-md agy-md-inline' }, ...renderInlineTokens(parseInline(text), 'in', opts));
 }
 
 // ---- Styles -----------------------------------------------------------------
@@ -186,6 +235,7 @@ export const MARKDOWN_CSS = `
   color: var(--dsw-alias-state-business-primary, #2563eb);
   text-decoration: underline; text-underline-offset: 2px; cursor: help;
 }
+.agy-md .agy-md-link-interactive { cursor: pointer; }
 `;
 
 const STYLE_ID = 'dsh-agy-link-markdown-css';

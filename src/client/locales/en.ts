@@ -78,6 +78,8 @@ export const en: AgyDictionary = {
   'mermaid.toggle': 'Switch between the diagram and its source',
   'mermaid.parseFailed': '⚠️ This Mermaid diagram could not be rendered; the source is kept below.',
   'compaction.contextCompacted': 'Context compacted',
+  'compaction.before': 'Before:',
+  'compaction.after': 'After:',
   'question.insert': '💬 Insert into the chat',
   'question.inserted': '✓ Inserted into the chat',
   'question.submit': '✓ Submit answer',

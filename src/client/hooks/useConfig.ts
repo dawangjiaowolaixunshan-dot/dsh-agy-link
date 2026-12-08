@@ -26,7 +26,7 @@ export interface ConfigActions {
 
 export function useConfig({ status, refresh, showToast, setLoadingAction, t }: ConfigDeps): ConfigActions {
 	const hiddenPendingRef = useRef<Set<string> | null>(null);
-	const selectedPendingRef = useRef<ReadonlyArray<string> | null>(null);
+	const writeQueueRef = useRef<Promise<void>>(Promise.resolve());
 
 	const actionFailed = (): void => {
 		showToast(t('api.genericError'), 'error');
@@ -72,12 +72,12 @@ export function useConfig({ status, refresh, showToast, setLoadingAction, t }: C
 	 */
 	const setSelectedModels = async (ids: ReadonlyArray<string>): Promise<void> => {
 		const next = [...ids];
-		selectedPendingRef.current = next;
-		try {
-			await setCfg('selectedModels', next);
-		} finally {
-			if (selectedPendingRef.current === next) selectedPendingRef.current = null;
-		}
+		const run = writeQueueRef.current.then(
+			() => setCfg('selectedModels', next),
+			() => setCfg('selectedModels', next),
+		);
+		writeQueueRef.current = run.catch(() => {});
+		await run;
 	};
 
 	const setMode = async (mode: string): Promise<void> => {

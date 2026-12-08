@@ -13,7 +13,7 @@ import { BTW_STYLE_ID, injectBtwStyles } from './btw-styles.ts'
 import { insertTextIntoChatComposer } from './decisions-composer.ts'
 import { translateOr } from './i18n-bridge.ts'
 import { h, useEffect, useRef, useState } from './react.ts'
-import { renderMarkdown } from './translate-card.ts'
+import { injectMarkdownStyles, renderMarkdown } from './markdown.ts'
 
 export { BTW_STYLE_ID, injectBtwStyles }
 
@@ -139,7 +139,7 @@ function renderTurn(
     ),
     renderToolsStrip(entry, toolsOpen, onToggleTools, t),
     entry.answer.trim() !== ''
-      ? renderMarkdown(entry.answer)
+      ? renderMarkdown(entry.answer, { interactiveLinks: true })
       : running
         ? h('div', { className: 'agy-btw-thinking' }, entry.thinking.trim() || tr(t, 'btw.thinking', 'Thinking…'))
         : entry.status === 'aborted'

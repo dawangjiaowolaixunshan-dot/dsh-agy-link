@@ -8,7 +8,30 @@ import { CDN_URLS, MERMAID_CSS, preferredMermaidTheme, type MermaidApi } from '.
 
 let loadPromise: Promise<MermaidApi | null> | null = null
 let loadFailedAt = 0
+let initializedTheme: 'dark' | 'neutral' | null = null
 const LOAD_RETRY_MS = 60_000
+
+/** Re-initialize Mermaid whenever the host light/dark theme flips mid-session. */
+export function ensureMermaidTheme(api: MermaidApi): void {
+	const theme = preferredMermaidTheme()
+	if (initializedTheme === theme) return
+	try {
+		api.initialize({
+			startOnLoad: false,
+			securityLevel: 'strict',
+			theme,
+			fontFamily: 'inherit',
+			suppressErrorRendering: true,
+			flowchart: {
+				useMaxWidth: true,
+				htmlLabels: false,
+			},
+		})
+		initializedTheme = theme
+	} catch {
+		// initialize is idempotent enough; keep going
+	}
+}
 
 export function injectStyles(): void {
 	if (typeof document === 'undefined') return
@@ -55,21 +78,7 @@ export async function loadMermaid(): Promise<MermaidApi | null> {
 		for (const url of CDN_URLS) {
 			const ok = await loadScript(url)
 			if (ok && window.mermaid !== undefined) {
-				try {
-					window.mermaid.initialize({
-						startOnLoad: false,
-						securityLevel: 'strict',
-						theme: preferredMermaidTheme(),
-						fontFamily: 'inherit',
-						suppressErrorRendering: true,
-						flowchart: {
-							useMaxWidth: true,
-							htmlLabels: false,
-						},
-					})
-				} catch {
-					// initialize is idempotent enough; keep going
-				}
+				ensureMermaidTheme(window.mermaid)
 				return window.mermaid
 			}
 		}

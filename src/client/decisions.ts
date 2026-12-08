@@ -169,12 +169,13 @@ function isFullDom(): boolean {
 }
 
 function collectMarkdownContainers(): HTMLElement[] {
+  const scope: ParentNode = document.querySelector?.('[data-conversation-scroll]') ?? document;
   const containerSet = new Set<HTMLElement>(
-    Array.from(document.querySelectorAll<HTMLElement>('div[class*="_markdown_"], [data-markdown-variant]')),
+    Array.from(scope.querySelectorAll<HTMLElement>('div[class*="_markdown_"], [data-markdown-variant]')),
   );
   // Fallback for bracketed ask lists rendered outside standard markdown wrappers.
   if (isFullDom()) {
-    for (const list of Array.from(document.querySelectorAll<HTMLElement>('ul, ol'))) {
+    for (const list of Array.from(scope.querySelectorAll<HTMLElement>('ul, ol'))) {
       if (list.dataset?.agyAsklistEnhanced === 'true') continue;
       if (typeof list.closest === 'function' && list.closest('nav, aside, [role="menu"], [role="listbox"], pre, code')) continue;
       const firstLi = list.firstElementChild;

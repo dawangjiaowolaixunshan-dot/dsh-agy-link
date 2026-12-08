@@ -5,6 +5,7 @@ import type { BtwSessionView } from '../common/btw-types.ts'
 import { base, getJson, postJson, win } from './api.ts'
 import { BTW_STYLE_ID, BtwCard, injectBtwStyles } from './btw-card.ts'
 import { translateOr } from './i18n-bridge.ts'
+import { injectMarkdownStyles } from './markdown.ts'
 import { h, useEffect, useState } from './react.ts'
 import type { ClientContextLike } from './translate-context.ts'
 import { agyModalStore } from './ui/Modal.ts'
@@ -276,6 +277,16 @@ function resolvePropSessionId(props?: Record<string, unknown>): string {
   return ''
 }
 
+export function isActiveBtwThreadRunning(view: BtwSessionView): boolean {
+  const threads = Array.isArray(view.threads) && view.threads.length > 0
+    ? view.threads
+    : (Array.isArray(view.entries) && view.entries.length > 0 ? [{ entries: view.entries }] : [])
+  if (threads.length === 0) return false
+  const idx = Math.max(0, Math.min(view.activeIndex, threads.length - 1))
+  const activeThread = threads[idx]
+  return activeThread?.entries.some((entry) => entry.status === 'running') === true
+}
+
 export function BtwDock(props?: Record<string, unknown>): unknown {
   const sessionId = resolvePropSessionId(props)
   const t = props?.t as ((key: string, params?: Record<string, unknown>) => string) | undefined
@@ -303,9 +314,8 @@ export function BtwDock(props?: Record<string, unknown>): unknown {
       if (doc.querySelector?.('[data-composer-overlay] > *')) return
       const cur = btwStateOf(sessionId)
       if (!cur.open) return
-      const active = cur.entries[cur.activeIndex]
       ev.preventDefault?.()
-      if (active?.status === 'running') void cancelBtw(sessionId)
+      if (isActiveBtwThreadRunning(cur)) void cancelBtw(sessionId)
       else void dismissBtw(sessionId)
     }
     doc.addEventListener('keydown', onKeyDown)
@@ -351,6 +361,7 @@ export function BtwCommandRow(props?: { node?: { outcome?: { kind?: string; text
 
 export function installBtwUi(ctx: ClientContextLike, localeNs: string): () => void {
   injectBtwStyles()
+  injectMarkdownStyles()
   const disposers: Array<() => void> = []
 
   try {

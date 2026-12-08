@@ -124,6 +124,18 @@ function readThemePayload(): { type: 'agy-embed-theme'; dark: boolean; vars: Rec
 }
 
 let seq = 0;
+const EMBED_HEIGHT_CACHE_MAX = 50;
+const embedHeightCache = new Map<string, number>();
+
+function rememberEmbedHeight(rawPath: string, heightPx: number): void {
+	if (!rawPath) return;
+	if (embedHeightCache.has(rawPath)) embedHeightCache.delete(rawPath);
+	embedHeightCache.set(rawPath, heightPx);
+	if (embedHeightCache.size > EMBED_HEIGHT_CACHE_MAX) {
+		const oldest = embedHeightCache.keys().next().value;
+		if (oldest !== undefined) embedHeightCache.delete(oldest);
+	}
+}
 
 /** Ignore transient scroll/modal classes so scrolling never triggers getComputedStyle. */
 function themeAttrSignature(root: Element): string {
@@ -203,7 +215,8 @@ export function installAgentEmbedRenderer(): () => void {
 	const scan = () => {
 		if (isInteractionLocked()) return;
 		pruneDisconnected();
-		const links = document.querySelectorAll<HTMLAnchorElement>('a[href*="/plugins/agy-link/embed"]:not([data-agy-embed-scanned])');
+		const scope: ParentNode = document.querySelector?.('[data-conversation-scroll]') ?? document;
+		const links = scope.querySelectorAll<HTMLAnchorElement>('a[href*="/plugins/agy-link/embed"]:not([data-agy-embed-scanned])');
 		const origin = getOrigin();
 		for (let i = 0; i < links.length; i++) {
 			const link = links[i];
@@ -240,6 +253,9 @@ export function installAgentEmbedRenderer(): () => void {
 			iframe.className = 'agy-embed-frame';
 			iframe.setAttribute('sandbox', 'allow-scripts');
 			iframe.loading = 'lazy';
+			iframe.dataset.agyEmbedPath = rawPath;
+			const cachedHeight = embedHeightCache.get(rawPath);
+			if (cachedHeight !== undefined) iframe.style.height = `${cachedHeight}px`;
 			iframe.src = iframeSrc;
 			frameMap.set(embedId, iframe);
 
@@ -304,7 +320,9 @@ export function installAgentEmbedRenderer(): () => void {
 		if (ev.source !== frame.contentWindow) return;
 		const h = Number(data.height);
 		if (Number.isFinite(h) && h > 0) {
-			frame.style.height = `${Math.max(80, Math.min(800, Math.ceil(h)))}px`;
+			const clamped = Math.max(80, Math.min(800, Math.ceil(h)));
+			frame.style.height = `${clamped}px`;
+			rememberEmbedHeight(frame.dataset.agyEmbedPath ?? '', clamped);
 		}
 	};
 

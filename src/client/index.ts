@@ -6,7 +6,7 @@
 // handlers in ./hooks.
 import type { Context } from '@deepseek-ai/cordis';
 import type {} from '@deepseek-ai/dsh-client-locale/client';
-import { en, es, NS, ptBR, zh } from './locales.ts';
+import { en, NS, zh } from './locales.ts';
 import { installAgyToolView } from './toolview.ts';
 import { installMermaidRendering } from './mermaid.ts';
 import { installAutoExpandReasoning } from './reasoning.ts';
@@ -105,11 +105,10 @@ export function apply(ctx: ClientContext): void {
 		const disposePtBR = safeAddLanguage({ id: 'pt-BR', label: 'Português (Brasil)', fallback: 'en' });
 		const disposeEs = safeAddLanguage({ id: 'es', label: 'Español', fallback: 'en' });
 		// Untyped single-locale form: 'agy-link' is not in the host LocaleNamespaceMap merge table.
+		// Keep zh + en inline for zero-latency primary UX; es / pt-BR fall back to en to trim ~80 KB from client.js.
 		const disposeZh = safeRegister(NS, 'zh', zh);
 		const disposeEn = safeRegister(NS, 'en', en);
-		const disposePtBRDictionary = safeRegister(NS, 'pt-BR', ptBR);
-		const disposeEsDictionary = safeRegister(NS, 'es', es);
-		return () => { disposeEsDictionary(); disposePtBRDictionary(); disposeEn(); disposeZh(); disposeEs(); disposePtBR(); };
+		return () => { disposeEn(); disposeZh(); disposeEs(); disposePtBR(); };
 	}, 'agy-link: locale dictionaries');
 
 	const AgySettingsSection = createSettingsSection(locale as unknown as LocaleLike);

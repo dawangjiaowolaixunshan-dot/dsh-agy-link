@@ -140,12 +140,27 @@ export function isMermaidBlock(lang: string, source: string): boolean {
 
 /** Pick the mermaid theme from the host's current light/dark state. */
 export function preferredMermaidTheme(): 'dark' | 'neutral' {
-	const isDark = typeof document !== 'undefined' && (
-		document.documentElement.classList.contains('dark') ||
-		document.body.classList.contains('dark') ||
-		window.matchMedia?.('(prefers-color-scheme: dark)').matches === true
-	)
-	return isDark ? 'dark' : 'neutral'
+	if (typeof document === 'undefined') return 'neutral'
+	const root = document.documentElement
+	const body = document.body
+	const rootTheme = root?.getAttribute?.('data-theme')?.toLowerCase() ?? ''
+	const bodyTheme = body?.getAttribute?.('data-theme')?.toLowerCase() ?? ''
+	const explicitDark =
+		root?.classList?.contains('dark') === true ||
+		body?.classList?.contains('dark') === true ||
+		body?.hasAttribute?.('data-ds-dark-theme') === true ||
+		rootTheme === 'dark' ||
+		bodyTheme === 'dark'
+	if (explicitDark) return 'dark'
+	const explicitLight =
+		root?.classList?.contains('light') === true ||
+		body?.classList?.contains('light') === true ||
+		rootTheme === 'light' ||
+		bodyTheme === 'light'
+	if (explicitLight) return 'neutral'
+	return typeof window !== 'undefined' && window.matchMedia?.('(prefers-color-scheme: dark)').matches === true
+		? 'dark'
+		: 'neutral'
 }
 
 /** Test seam: classify a fence language the way the scanner does. */

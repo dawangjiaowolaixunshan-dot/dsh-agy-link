@@ -78,6 +78,8 @@ export const ptBR: AgyDictionary = {
   'mermaid.toggle': 'Alternar entre o diagrama e o código',
   'mermaid.parseFailed': '⚠️ Não foi possível renderizar este diagrama Mermaid; o código foi mantido abaixo.',
   'compaction.contextCompacted': 'Contexto compactado',
+  'compaction.before': 'Antes:',
+  'compaction.after': 'Depois:',
   'question.insert': '💬 Inserir no chat',
   'question.inserted': '✓ Inserido no chat',
   'question.submit': '✓ Enviar resposta',
