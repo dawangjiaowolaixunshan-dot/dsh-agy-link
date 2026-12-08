@@ -22,6 +22,7 @@ try {
 /** The frozen route surface: kind + path, exactly as the client half polls it. */
 export const EXPECTED_ROUTES: ReadonlyArray<readonly [kind: string, path: string]> = [
   ['exact', '/plugins/agy-link/status'],
+  ['exact', '/plugins/agy-link/events'],
   ['exact', '/plugins/agy-link/session-view'],
   ['exact', '/plugins/agy-link/auth'],
   ['exact', '/plugins/agy-link/auth-code'],
